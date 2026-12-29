@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.o
+*.a
+*.elf
+*.dSYM/
+*.ZUI
+*.CFG
+.venv/
+.DS_Store
+._*
+/build/
+/dist/

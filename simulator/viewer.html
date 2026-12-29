@@ -1,0 +1,130 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Z8 UI preview</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:768px;margin:0 auto;padding:24px;color:#173030;background:#f2f4f3;font:15px/1.5 system-ui,sans-serif}
+header,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0}
+header{justify-content:space-between;border-bottom:1px solid #bbc7c4;padding-bottom:12px}
+h1{font-size:24px;line-height:1.2;overflow-wrap:anywhere;margin:0}
+canvas{display:block;width:100%;height:auto;background:#20282a;box-shadow:0 6px 20px #1424231a}
+button,select{font:inherit;color:inherit;border:1px solid #b5c4c0;background:#fff;border-radius:6px;padding:5px 9px;cursor:pointer}
+button{color:white;background:#11645d;border-color:transparent}
+:disabled{opacity:.55;cursor:default}
+input{accent-color:#11645d}
+input[type=range]{min-width:64px;flex:1}
+output,small{font:13px ui-monospace,monospace}
+small,p{color:#46615e}
+</style>
+<header><h1 id="name"></h1><small>Z8 UI &nbsp; / &nbsp; 720 × 480</small></header>
+<section>
+<label>Page <select id="page"></select></label>
+<label>Selected row <select id="row"></select></label>
+<label><input type="checkbox" id="boxes"> Hit regions</label>
+</section>
+<canvas id="screen" width="720" height="480" aria-label="Menu layout on a synthetic 720 by 480 display"></canvas>
+<section>
+<button id="play">Replay</button>
+<input id="time" aria-label="Transition progress" type="range" min="0">
+<output id="stats"></output>
+</section>
+<p>Pick a row or click a row’s hit region. Scrub the timeline to inspect entry motion.
+This preview uses sample data, browser fonts and placeholder symbols. Camera actions and real device timing are outside this preview.</p>
+<script id="capture" type="application/json">__FRAMES__</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const data = JSON.parse(el("capture").textContent);
+const canvas = el("screen"), ctx = canvas.getContext("2d");
+const page = el("page"), row = el("row"), time = el("time"), boxes = el("boxes");
+const photos = ["Image quality","Image size","White balance","Focus mode","Metering","Silent mode","Color space"];
+const modes = ["AF-S  Single AF","AF-C  Continuous AF","MF  Manual focus"];
+const values = ["RAW","Large","Auto","AF-S","Matrix","Off","sRGB"];
+const tabs = ["Playback","Photo","Video","Custom","Setup","Network","My menu"];
+const symbols = ["▷","◎","▶","✎","⚙","↗","☆"];
+let timer = 0;
+
+function resource(k) {
+    if (k === 500) return page.value === "photo" ? "Photo shooting" : "Focus mode";
+    if (k === 501) return (+row.value+1) + " / " + row.length;
+    return photos[k-100] || modes[k-110] || values[k-200] || tabs[k-520] ||
+           symbols[k-540] || ["◇","▣","☀","◎","⊕","♪","◈"][k-300] ||
+           ({509:"‹",510:"›",511:"✓"})[k] || "·";
+}
+
+function drawCommand([kind,x,y,w,h,rgb,key,size,align]) {
+    ctx.fillStyle = "#" + rgb.toString(16).padStart(6,"0");
+    if (kind === 1) {
+        ctx.beginPath();
+        if (size && ctx.roundRect) ctx.roundRect(x,y,w,h,size);
+        else ctx.rect(x,y,w,h);
+        ctx.fill();
+        return;
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x,y,w,h);
+    ctx.clip();
+    ctx.font = (size || h) + "px system-ui, sans-serif";
+    ctx.textAlign = ["left","center","right"][align];
+    ctx.textBaseline = "middle";
+    ctx.fillText(resource(key),x+w*align/2,y+h/2);
+    ctx.restore();
+}
+
+function frame() { return data[page.value][row.value][time.value]; }
+function draw() {
+    const f = frame();
+    ctx.clearRect(0,0,720,480);
+    f.commands.forEach(drawCommand);
+    if (boxes.checked) {
+        ctx.strokeStyle = "#f03c82";
+        ctx.lineWidth = 2;
+        for (const [,x,y,w,h] of f.hits) ctx.strokeRect(x,y,w,h);
+    }
+    const ms = data.duration ? Math.floor(data.duration*time.value/time.max) : 0;
+    el("stats").textContent = ms+" / "+data.duration+" ms  ·  "+f.commands.length+" draws  ·  "+f.hits.length+" hits";
+}
+function loadPage() {
+    cancelAnimationFrame(timer);
+    row.replaceChildren();
+    const labels = page.value === "photo" ? photos : modes;
+    labels.forEach((label,i) => row.add(new Option(label,i)));
+    row.value = page.value === "photo" ? "3" : "0";
+    time.max = data[page.value][0].length-1;
+    time.value = time.max;
+    draw();
+}
+el("name").textContent = String.fromCharCode(...data.name) + "  /  UI" + String(data.id).padStart(2,"0");
+if (data.photo) page.add(new Option("Photo","photo"));
+if (data.focus) page.add(new Option("Focus mode","focus"));
+page.onchange = loadPage;
+row.onchange = boxes.onchange = draw;
+time.oninput = () => { cancelAnimationFrame(timer); draw(); };
+time.disabled = el("play").disabled = !data.duration;
+el("play").onclick = () => {
+    cancelAnimationFrame(timer);
+    const start = performance.now();
+    function sample(now) {
+        time.value = Math.round(time.max * Math.min(1,(now-start)/data.duration));
+        draw();
+        if (time.value !== time.max) timer = requestAnimationFrame(sample);
+    }
+    sample(start);
+};
+canvas.onclick = e => {
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX-r.left)*720/r.width, y = (e.clientY-r.top)*480/r.height;
+    for (const [id,l,t,w,h] of frame().hits.slice().reverse()) {
+        if (x < l || y < t || x >= l+w || y >= t+h) continue;
+        if (id >= 1 && id <= row.length) row.value = id-1;
+        draw();
+        break;
+    }
+};
+loadPage();
+</script>
+</html>
