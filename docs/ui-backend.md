@@ -8,7 +8,7 @@ Start with one Extensions row. Keep focus, scrolling, input and settings in the 
 
 Run `bash tools/check_backend.sh` with Clang. It builds [a minimal backend](../examples/marker.c) against the public SDK and exercises the VG calls and refresh timing. In z8-extended, run `bash tests/ui/paint.sh` to test the same backend through the native adapter under ASan and UBSan. [Integration instructions](https://github.com/YCX81/z8-extended/blob/feat/ui-framework/docs/ui-integration.md) cover both checkout modes.
 
-Compile **every translation unit** that shares `ZpNative` or `FxNativeDisplay` with `-DZ8_UI_DIRECT_PAINT=1`, including the display driver and the host. The flag changes struct sizes. Rebuild all objects together. Default builds keep the previous layout. With the flag on, an unbound instance still uses the scene path. This is a trusted, statically linked C interface. Card packages remain data only. The standard firmware build does not install a menu hook for this API or include LVGL.
+Compile **every translation unit** that shares `ZpNative` or `FxNativeDisplay` with `-DZ8_UI_DIRECT_PAINT=1`, including the display driver and the host. The firmware builder's `--ui-direct-paint` option sets the flag. Rebuild the adapter and SDK together. The flag changes `ZpNative` and the use of scratch storage inside `FxNativeDisplay`. The embedded display size and the playback and Live Photo offsets stay fixed. With the flag on, an unbound instance still uses the scene path. This is a trusted, statically linked C interface. Card packages remain data only. The standard firmware build does not install a menu hook for this API or include LVGL.
 
 ## Owner and painter
 
@@ -63,9 +63,34 @@ FxResult owner_step(ZpNative *n, ZpSession *s, void *page, const ZpView *view,
 }
 ```
 
-The host supplies identity path and image matrices and source-over blending. It clears no pixels on entry. Clip to `target->viewport` yourself. The host restores matrix mode, both matrices, fill binding, clear color, image quality and mode, blend mode, and the masking, color transform and scissoring enables. Restore other state you modify, including stroke settings and scissor rectangles. Use the typed VG functions in `target->vg` and check any optional entries before use. Call `target->vg->create_path()` to create a standard float path. For integer-only AArch64 code the [path helper](https://github.com/YCX81/z8-extended/blob/feat/ui-framework/core/display/native_vg_call.S) handles the floating-point call convention.
+The host supplies identity path and image matrices and source-over blending. It clears no pixels on entry. Clip to `target->viewport` yourself. The host restores matrix mode, both matrices, fill binding, clear color, image quality and mode, blend mode, and the masking, color transform and scissoring enables. The Z8 host also saves and restores the complete scissor list, even on a paint error. Restore other state you modify, including stroke settings. Use the typed VG functions in `target->vg` and check any optional entries before use. Call `target->vg->create_path()` to create a standard float path. For integer-only AArch64 code the [path helper](https://github.com/YCX81/z8-extended/blob/feat/ui-framework/core/display/native_vg_call.S) handles the floating-point call convention.
 
 Return `FX_OK` for a completed frame. Use `FX_EMPTY` to decline before drawing. A bypass or decline releases the backend. A stale view, lost target, missing callback or drawing error triggers fallback and a detach attempt. A successful detach requests a stock repaint. Keep the stock controller usable and handle `FX_BUSY` before freeing anything. Reopen explicitly after a failed session.
+
+## Scissor rectangles and child images
+
+The [typed VG table](../sdk/z8_backend.h) exposes four more functions to `paint`. Use the matched host and SDK revision. These pointers take integer or pointer arguments and require no floating-point call shim.
+
+- `vgSetiv` and `vgGetiv` take a count of signed 32-bit integers. Each `VG_SCISSOR_RECTS` rectangle uses four consecutive values (x, y, width, height) in OpenVG surface coordinates. Convert LVGL's inclusive end coordinates to sizes and use the actual backing height for the bottom-left origin. Restrict the area to the viewport first.
+- `vgGetVectorSize(VG_SCISSOR_RECTS)` reports the active list length in integers, including when scissoring is disabled. An empty list needs no read. The C 3.11 host accepts up to 128 integers (32 rectangles). Use `vgSeti(VG_SCISSORING, 1)` separately to enable clipping. Set the clip for each affected draw task.
+- `vgChildImage(parent, x, y, width, height)` takes a region inside its parent. Check the function pointer and returned handle before drawing. Keep both images alive through the host's finish. Release the child before the parent during a later valid paint on the same context. Do not retain the borrowed VG table.
+
+The following smoke check runs inside a paint callback with a rectangle already converted to OpenVG coordinates. It tests the vector interface independently of GPU clipping.
+
+```c
+static FxResult check_clip(const ZpVg *vg, const int32_t rect[4]) {
+    enum { rects = 0x1106 };  /* VG_SCISSOR_RECTS */
+    int32_t copy[4] = {0};
+    if (!vg || !vg->vgSetiv || !vg->vgGetiv || !vg->vgGetVectorSize)
+        return FX_CAPABILITY;
+    vg->vgSetiv(rects, 4, rect);
+    if (vg->vgGetVectorSize(rects) != 4) return FX_IO;
+    vg->vgGetiv(rects, 4, copy);
+    for (unsigned i = 0; i < 4; ++i)
+        if (copy[i] != rect[i]) return FX_IO;
+    return FX_OK;
+}
+```
 
 ## LVGL 9.6.1 integration trial
 
@@ -80,6 +105,10 @@ With the automatic timer present, the control run flushed during the timer handl
 This test covers scheduling. The LVGL OpenVG Draw Unit, fonts, memory budget and simultaneous active LVGL displays still need separate validation. Switch the active output through the host for the first trial.
 
 ## What ran on the emulated Z8
+
+A separate C 3.11 full-system QEMU 11.1.1 test exercised the current SDK on the Extensions page. The LCD and EVF routes both passed empty, one-, two- and 32-rectangle round trips, restoration on the next callback, and a 16 × 16 child image at offset (8, 4) inside a two-color 32 × 32 parent. The sampled menu pixels matched the original after release. The LCD composite was also checked.
+
+The graphics model rejected a separate `vgClear` with scissoring enabled. The passing vector test read the rectangle back, disabled scissoring and used the returned coordinates for a clear. GPU clipping, EVF scanout and switching back to the LCD remain unverified on this build.
 
 Before the repository split, five C3.11 full-system QEMU 11.1.1 runs switched from LCD to EVF and back. Instrumented test builds used stock GUI dispatch and a direct OpenVG marker.
 

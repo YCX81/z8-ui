@@ -34,6 +34,11 @@ typedef struct {
     void (*vgDrawImage)(uint32_t);
     void (*vgGetPixels)(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t);
     void (*vgSetPixels)(int32_t, int32_t, uint32_t, int32_t, int32_t, int32_t, int32_t);
+    /* Vector lengths count signed 32-bit values, not rectangles or bytes. */
+    void (*vgSetiv)(uint32_t, int32_t, const int32_t *);
+    void (*vgGetiv)(uint32_t, int32_t, int32_t *);
+    int32_t (*vgGetVectorSize)(uint32_t);
+    uint32_t (*vgChildImage)(uint32_t, int32_t, int32_t, int32_t, int32_t);
 } ZpVg;
 
 /* Borrowed for paint() only. Coordinates refer to the attached GUI plane. */

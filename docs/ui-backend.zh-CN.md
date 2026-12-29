@@ -8,7 +8,7 @@
 
 在本仓运行 `bash tools/check_backend.sh`，用 Clang 在主机上验证[最小后端](../examples/marker.c)和刷新调度。在固件仓库运行 `bash tests/ui/paint.sh`，用 ASan 与 UBSan 验证同一后端通过原厂适配器进行绘制。[联调说明](https://github.com/YCX81/z8-extended/blob/feat/ui-framework/docs/ui-integration.zh-CN.md)包含固定版本和本地开发模式。
 
-接入时给显示驱动、宿主和所有共享 `ZpNative` 或 `FxNativeDisplay` 的编译单元统一添加 `-DZ8_UI_DIRECT_PAINT=1`，然后完整重编。该开关会改变结构体大小。默认关闭，启用后未绑定后端的实例仍走旧场景。这里使用受信任的静态链接 C 代码。存储卡 UI 包仍只包含数据，默认固件没有启用这套挂接，也没有打包 LVGL。
+接入时给显示驱动、宿主和所有共享 `ZpNative` 或 `FxNativeDisplay` 的编译单元统一添加 `-DZ8_UI_DIRECT_PAINT=1`，然后完整重编。固件构建参数 `--ui-direct-paint` 会统一设置该开关。`ZpNative` 的大小和 `FxNativeDisplay` 内部暂存区的用途会改变。内嵌显示对象的总大小、回放和动态照片字段偏移保持不变。默认关闭，启用后未绑定后端的实例仍走旧场景。这里使用受信任的静态链接 C 代码。存储卡 UI 包仍只包含数据，默认固件没有启用这套挂接，也没有打包 LVGL。
 
 ## 调用顺序
 
@@ -33,9 +33,19 @@
 
 [可编译的 C 示例](ui-backend.md#minimal-marker)使用实测 GUI 画布的宽高，把逻辑视图适配到 `plane.viewport`，将左上角坐标转换成 OpenVG 左下角坐标并画一个 8 × 8 青色标记。首次调用 `start_marker` 时 `previous` 传 `NULL`，切换时传仍有效的旧视图。在原厂绘制回调之外调用 `owner_step`。
 
-宿主提供单位路径矩阵、单位图像矩阵和 source-over 混合，进入时不清屏。后端负责裁剪至 `target->viewport`。宿主恢复矩阵模式、两套矩阵、填充画笔绑定、清屏颜色、图像质量和模式、混合模式，以及遮罩、颜色变换和裁剪的启用状态。若改了描边、裁剪矩形等额外状态，后端自行恢复。通过 `target->vg` 的类型化函数指针调用 VG，可选入口先判空。使用 `target->vg->create_path()` 创建标准浮点路径。整数寄存器构建可用[路径创建辅助函数](https://github.com/YCX81/z8-extended/blob/feat/ui-framework/core/display/native_vg_call.S)处理浮点传参。
+宿主提供单位路径矩阵、单位图像矩阵和 source-over 混合，进入时不清屏。后端负责裁剪至 `target->viewport`。宿主恢复矩阵模式、两套矩阵、填充画笔绑定、清屏颜色、图像质量和模式、混合模式，以及遮罩、颜色变换和裁剪的启用状态。宿主还会保存和恢复完整的裁剪矩形列表，绘制失败时同样恢复。若改了描边等其他状态，后端自行恢复。通过 `target->vg` 的类型化函数指针调用 VG，可选入口先判空。使用 `target->vg->create_path()` 创建标准浮点路径。整数寄存器构建可用[路径创建辅助函数](https://github.com/YCX81/z8-extended/blob/feat/ui-framework/core/display/native_vg_call.S)处理浮点传参。
 
 成功返回 `FX_OK`，主动放弃需在绘制前返回 `FX_EMPTY`。旁路或放弃时解除绑定。视图失效、目标丢失、原厂未回调或绘制出错时触发回退并尝试卸载。成功卸载后请求原厂重绘。遇到 `FX_BUSY` 需先解决未完成的卸载，失败会话应显式重新打开。
+
+## 裁剪矩形与子图
+
+使用配套版本的 [VG 接口表](../sdk/z8_backend.h)和固件适配器。在 `paint` 内调用以下四个函数，参数均为整数或指针，无需浮点跳板。
+
+- `vgSetiv` 和 `vgGetiv` 的长度按 32 位有符号整数计数。`VG_SCISSOR_RECTS` 每个矩形依次写入 x、y、宽、高。先取视口交集，再把 LVGL 含端点的坐标换成宽高，按实际底层画布高度转换为左下角原点。
+- `vgGetVectorSize(VG_SCISSOR_RECTS)` 返回当前列表的整数个数，裁剪关闭时也可以查询。长度为零时跳过读取。C 3.11 宿主最多保存 128 个整数，即 32 个矩形。实际启用裁剪需另调 `vgSeti(VG_SCISSORING, 1)`。每个需要裁剪的绘制任务都应设置自己的区域。
+- `vgChildImage(parent, x, y, width, height)` 的范围须在父图内。调用前确认函数存在，绘制前检查返回句柄。父图和子图都保留到宿主完成本次提交。在同一上下文后续有效的绘制回调里先释放子图，再释放父图。不要保存本次回调借用的 VG 表。
+
+[英文示例](ui-backend.md#scissor-rectangles-and-child-images)演示裁剪参数读写。GPU 像素裁剪效果需另行验证。
 
 ## LVGL 9.6.1 接入试验
 
@@ -50,6 +60,10 @@
 该试验只覆盖分阶段调度。LVGL OpenVG 绘制单元、字体、内存预算和双活动显示仍需分别验证。首轮建议通过宿主切换当前活动输出。
 
 ## 整机仿真范围
+
+拆仓后的 C 3.11 整机 QEMU 11.1.1 测试在扩展菜单的背屏与 EVF 路由上读写了 0、1、2、32 个裁剪矩形，在下次回调中检查恢复结果，并从双色 32 × 32 父图的 (8, 4) 处绘制了 16 × 16 子图。释放后，抽查的菜单缓冲区与原先逐字节一致。背屏还验证了合成画面。
+
+另一次开启裁剪后调用 `vgClear` 的测试被图形模型拒绝。通过的向量测试读取矩形后先关闭裁剪，再用读回的坐标清屏。此次没有验证 GPU 的实际像素裁剪、EVF 最终输出和切回背屏。
 
 拆仓前在 Z8 C3.11、QEMU 11.1.1 下运行五组带观测点的实验，按背屏 → EVF → 背屏切换。原厂 GUI 负责分发，测试后端通过 OpenVG 直接画标记。
 
