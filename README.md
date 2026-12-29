@@ -1,5 +1,7 @@
 # z8-ui
 
+**[Live Demo](https://ycx81.github.io/z8-ui/)** · Switch between H22 and Slate, open Focus mode and replay the transition in slow motion. Try the arrow keys, Enter and Esc or tap the screen.
+
 **English** · [简体中文](README.zh-CN.md) · [Backend API](docs/ui-backend.md) · [LVGL port](lvgl/openvg/README.md) · [Firmware host](https://github.com/YCX81/z8-extended/tree/feat/ui-framework)
 
 Build and preview custom Nikon Z8 menus on a computer. The SDK includes a C11 presentation runtime, input routing, independent LCD and EVF settings, a data-only card package format and example plugins. A desktop preview needs Python 3 and a C compiler. The test suite uses Bash and Clang with ASan and UBSan.

@@ -33,7 +33,7 @@ static void export_frame(const ZpFrame *frame) {
     printf("]}");
 }
 
-static int export_page(const ZpRegistration *entry, unsigned page) {
+static int export_page(const ZpRegistration *entry, unsigned page, unsigned checked) {
     unsigned count = page == PHOTO ? 7 : 3;
     unsigned duration = entry->plugin->duration_ms;
     printf("[");
@@ -44,7 +44,7 @@ static int export_page(const ZpRegistration *entry, unsigned page) {
             model.parents[i] = (ZpItem){.id=i+1, .label=100+i, .value=200+i,
                                         .icon=300+i, .flags=i == 3 ? ZP_LINK : 0};
             rows[i] = page == PHOTO ? model.parents[i] :
-                (ZpItem){.id=i+1, .label=110+i, .flags=i == 0 ? ZP_CHECKED : 0};
+                (ZpItem){.id=i+1, .label=110+i, .flags=(unsigned)i == checked ? ZP_CHECKED : 0};
         }
         ZpView view = {.generation=1, .page=page, .kind=page == PHOTO ? 1 : 2,
                        .width=720, .height=480, .focus=selected+1, .items=rows, .count=count};
@@ -70,7 +70,8 @@ static int export_page(const ZpRegistration *entry, unsigned page) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2) return 2;
+    int demo = argc == 3 && !strcmp(argv[2], "--demo");
+    if (argc != 2 && !demo) return 2;
     FILE *file = fopen(argv[1], "rb");
     if (!file) { perror(argv[1]); return 1; }
     length = (unsigned)fread(bytes, 1, sizeof bytes, file);
@@ -88,11 +89,19 @@ int main(int argc, char **argv) {
     putchar(']');
     if (!entry.page || entry.page == PHOTO) {
         printf(",\"photo\":");
-        if (!export_page(&entry, PHOTO)) return 1;
+        if (!export_page(&entry, PHOTO, 0)) return 1;
     }
     if (!entry.page || entry.page == FOCUS) {
         printf(",\"focus\":");
-        if (!export_page(&entry, FOCUS)) return 1;
+        if (!export_page(&entry, FOCUS, 0)) return 1;
+    }
+    /* Keep the cursor and the confirmed setting independent in the demo. */
+    if (demo) {
+        if (entry.page) return 1;
+        for (unsigned checked = 1; checked < 3; ++checked) {
+            printf(",\"focus%u\":", checked);
+            if (!export_page(&entry, FOCUS, checked)) return 1;
+        }
     }
     puts("}");
     return ferror(stdout) ? 1 : 0;

@@ -1,5 +1,7 @@
 # z8-ui
 
+**[Live Demo · 在线演示](https://ycx81.github.io/z8-ui/?lang=zh)** · 切换 H22 和 Slate，进入对焦模式并慢放进场动画。可点按屏幕，也可用方向键、Enter 和 Esc 操作。
+
 [English](README.md) · **简体中文** · [框架设计](docs/ui-design.zh-CN.md) · [OpenVG 后端](docs/ui-backend.zh-CN.md) · [插件接入](docs/ui-plugins.zh-CN.md) · [宿主仓库](https://github.com/YCX81/z8-extended/tree/feat/ui-framework)
 
 在电脑上设计、预览和打包尼康 Z8 菜单。编写独立界面包只需 Python 3，离线预览还需要 Bash 和 C11 编译器。测试使用 Clang 的 ASan 与 UBSan。

@@ -1,4 +1,12 @@
-# Offline card UI preview
+# Interactive menu preview
+
+[Live Demo](https://ycx81.github.io/z8-ui/) · [H22](https://ycx81.github.io/z8-ui/?theme=h22) · [Slate](https://ycx81.github.io/z8-ui/?theme=slate)
+
+Build the same self-contained page locally with `bash simulator/preview.sh --demo dist/site/index.html`. The [Pages workflow](../.github/workflows/pages.yml) builds and checks both packs on each push to main. Only the generated site is published.
+
+Switch designs at any time. Tap **Focus mode** or press Enter on the highlighted row. Use ↑ and ↓ to move the highlight, Enter to confirm or Esc to cancel. Tap a mode to confirm it directly. Other photo settings cycle through sample values. Only Photo and Focus mode are available. Drag the timeline or replay the focus transition at a slower speed. The demo keeps selections in memory until you reset or reload.
+
+## Preview a single pack
 
 Run these commands from the repository root with Bash, Python 3 and a C11 compiler. Set `CC=clang` to select Clang.
 
